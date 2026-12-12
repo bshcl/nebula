@@ -20,5 +20,13 @@ namespace Nebula.Net
         Task<QuestStatusResponse> MarkQuestReadyAsync(string apiUrl, string sessionId, string questId);
 
         Task<QuestClaimResponse> ClaimQuestAsync(string apiUrl, string sessionId, string questId);
+
+        Task<BattleCallResult> StartBattleAsync(string apiV1Root, string sessionId);
+
+        Task<BattleCallResult> ActBattleAsync(
+            string apiV1Root,
+            string battleId,
+            string actorId,
+            string actionId);
     }
 }
