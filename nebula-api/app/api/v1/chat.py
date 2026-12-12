@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.agentkit.guardrails import (
     OFFLINE_TAG,
-    OfflineTagFilter,
+    ReplyStreamFilter,
     sanitize_npc_reply,
     screen_user_input,
 )
@@ -81,7 +81,7 @@ async def graph_streamer(
 
         full_response = ""
         final_mood = current_mood
-        offline_filter = OfflineTagFilter()
+        tag_filter = ReplyStreamFilter(allowed_gift_ids=list_item_ids(db))
 
         async for mode, chunk in npc_brain.astream(
             initial_state,
@@ -103,19 +103,23 @@ async def graph_streamer(
                 if not token:
                     continue
 
-                visible = offline_filter.feed(token)
+                visible = tag_filter.feed(token)
                 if not visible:
                     continue
 
                 full_response += visible
                 yield visible
 
-        tail = offline_filter.finish()
+        tail = tag_filter.finish()
         if tail:
             full_response += tail
             yield tail
 
         offline = "soul_local_ollama" in trace.fallbacks
+        for name in tag_filter.violations:
+            if offline and name == "removed_offline_tag":
+                continue
+            trace.mark_guardrail_violation(name)
         if offline:
             yield OFFLINE_TAG
 

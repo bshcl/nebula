@@ -150,7 +150,6 @@ See `nebula-api/.env.example` for all options.
 
 - Combat
 - A demo video
-- Filtering in-band tags while they stream. Tokens are yielded before `sanitize_npc_reply`, so a live bubble can show an illegal tag. The message stored for history is sanitized. Inventory and quest rows do not change because of tags.
 - Scoring reply quality. `python evals/run_eval.py` checks routes, rejections, quest outcomes, and fallback. It does not call Gemini, Groq, or Ollama.
 
 ## Verify

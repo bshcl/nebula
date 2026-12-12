@@ -14,6 +14,7 @@ from app.agentkit.guardrails.output_filter import (
     OFFLINE_TAG,
     GuardrailResult,
     OfflineTagFilter,
+    ReplyStreamFilter,
     sanitize_npc_reply,
 )
 
@@ -25,6 +26,7 @@ __all__ = [
     "InputFilterResult",
     "MAX_USER_INPUT_CHARS",
     "OfflineTagFilter",
+    "ReplyStreamFilter",
     "check_tool_call",
     "sanitize_npc_reply",
     "screen_user_input",

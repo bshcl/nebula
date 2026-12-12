@@ -44,9 +44,7 @@ flowchart LR
   API -->|text and read models| Unity
 ```
 
-A talk turn can ask the soul agent to mark a quest ready or claim a reward. The tool runs Python that checks the item catalog and quest status, then writes quest status and the reward in one transaction. The bag is a read of that table. Naming an item in the reply does not insert a row. Unknown, inactive, or non-grantable ids are rejected before any write. `[[GIFT:]]` is a client cue after a successful grant.
-
-**Known follow-up:** `/completions` yields tokens before `sanitize_npc_reply`. A live bubble can show an illegal or partial tag. The message saved to SQLite is sanitized. Inventory and quest rows are unchanged by tags.
+A talk turn can ask the soul agent to mark a quest ready or claim a reward. The tool runs Python that checks the item catalog and quest status, then writes quest status and the reward in one transaction. The bag is a read of that table. Naming an item in the reply does not insert a row. Unknown, inactive, or non-grantable ids are rejected before any write. `[[GIFT:]]` is a client cue after a successful grant. While tokens stream, an unclosed `[[` is held and an illegal tag is dropped. A legal `[[ANIM:WAVE]]` or catalog `[[GIFT:]]` is forwarded in the same shape. The server still appends `[[MOOD:]]` and, on a real local fallback, `[[SYSTEM:OFFLINE]]` after the model text.
 
 ## Where new things go
 
