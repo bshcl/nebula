@@ -71,7 +71,7 @@ async def call_soul_agent(state: CombinedState) -> dict[str, list[BaseMessage]]:
         result = await soul_agent.ainvoke(state)
         return {"messages": result["messages"]}
     except Exception as exc:
-        logger.info("Soul node cloud fallback — switching to local Ollama: %s", exc)
+        logger.info("Soul node cloud fallback, switching to local Ollama: %s", exc)
         trace = get_trace()
         if trace:
             trace.mark_fallback("soul_local_ollama")
@@ -108,7 +108,7 @@ def analyze_sentiment(state: CombinedState) -> dict[str, int]:
         numbers = re.findall(r"-?\d+", content_text)
         score = int(numbers[0]) if numbers else 0
     except Exception as exc:
-        logger.info("Sentiment analyzer fallback — mood unchanged: %s", exc)
+        logger.info("Sentiment analyzer fallback, mood unchanged: %s", exc)
         score = 0
         trace = get_trace()
         if trace:
