@@ -192,5 +192,4 @@ Dependency direction is one-way: `api` → `game` → `agentkit` → `infra`/`co
 
 - Combat
 - A demo video
-- A streaming filter for in-band tags. `/completions` yields tokens before `sanitize_npc_reply`. The saved message is clean; a live client can still show a bad tag for that turn. Tags do not grant items.
 - Prose scoring. The eval harness does not call a model provider.

@@ -37,37 +37,114 @@ class GuardrailResult:
         return bool(self.violations)
 
 
-class OfflineTagFilter:
-    """Drop ``[[SYSTEM:OFFLINE]]`` from a token stream, including a tag split across chunks.
+# An open "[[" longer than this is not one of our tags. Release it instead of
+# holding the rest of the reply.
+_MAX_OPEN_TAG = 80
 
-    The server emits that marker once, after it knows the soul node really used local Ollama.
-    A model must not be able to turn the client gray by writing the tag itself.
+
+def _resolve_tag(
+    kind: str,
+    value: str,
+    *,
+    allowed: set[str] | None,
+    allow_offline: bool,
+) -> tuple[str, str | None]:
+    """Return the tag to keep, and a violation name when the model tag is dropped."""
+    if kind == "ANIM":
+        action = value.upper()
+        if action in ALLOWED_ANIM_ACTIONS:
+            return f"[[ANIM:{action}]]", None
+        return "", f"removed_anim:{action}"
+
+    if kind == "GIFT":
+        item_id = value.strip()
+        if not _GIFT_ID_RE.fullmatch(item_id):
+            return "", f"removed_gift:{item_id}"
+        if allowed is not None and item_id not in allowed:
+            return "", f"removed_unknown_gift:{item_id}"
+        return f"[[GIFT:{item_id}]]", None
+
+    if kind == "MOOD":
+        return "", "removed_model_mood_tag"
+
+    if kind == "SYSTEM":
+        if value.upper() == "OFFLINE":
+            if allow_offline:
+                return "", None
+            return "", "removed_offline_tag"
+        return "", f"removed_system:{value}"
+
+    return "", f"removed_unknown_tag:{kind}"
+
+
+class ReplyStreamFilter:
+    """Yield player-visible text as tokens arrive.
+
+    A ``[[...]]`` tag is held until it closes. Legal animation and gift tags are
+    then forwarded in the same shape Unity already parses. Illegal tags and an
+    unclosed ``[[`` are not forwarded. ``[[SYSTEM:OFFLINE]]`` and ``[[MOOD:]]``
+    are always held back here; the chat route appends the real ones after the
+    turn.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, allowed_gift_ids: Collection[str] | None = None) -> None:
+        self._allowed = set(allowed_gift_ids) if allowed_gift_ids is not None else None
         self._pending = ""
+        self.violations: list[str] = []
 
     def feed(self, token: str) -> str:
         self._pending += token
-        self._pending = self._pending.replace(OFFLINE_TAG, "")
-        emit, self._pending = _split_offline_prefix(self._pending)
-        return emit
+        emit: list[str] = []
+        while True:
+            start = self._pending.find("[[")
+            if start == -1:
+                emit.append(self._pending)
+                self._pending = ""
+                break
+            emit.append(self._pending[:start])
+            self._pending = self._pending[start:]
+            end = self._pending.find("]]")
+            if end == -1:
+                if "\n" in self._pending or len(self._pending) > _MAX_OPEN_TAG:
+                    emit.append("[[")
+                    self._pending = self._pending[2:]
+                    continue
+                break
+            raw = self._pending[: end + 2]
+            self._pending = self._pending[end + 2 :]
+            emit.append(self._accept(raw))
+        return "".join(emit)
 
     def finish(self) -> str:
         pending = self._pending
         self._pending = ""
-        if pending.startswith("[[") and OFFLINE_TAG.startswith(pending):
+        if pending.startswith("[["):
+            self._add("removed_partial_tag")
             return ""
         return pending
 
+    def _accept(self, raw: str) -> str:
+        match = _TAG_RE.fullmatch(raw)
+        if match is None:
+            self._add("removed_malformed_tag")
+            return ""
+        replacement, violation = _resolve_tag(
+            match.group(1).upper(),
+            match.group(2).strip(),
+            allowed=self._allowed,
+            allow_offline=False,
+        )
+        if violation:
+            self._add(violation)
+        return replacement
 
-def _split_offline_prefix(text: str) -> tuple[str, str]:
-    """Keep a trailing prefix of the offline tag so the next chunk can complete it."""
-    max_len = min(len(text), len(OFFLINE_TAG) - 1)
-    for size in range(max_len, 0, -1):
-        if OFFLINE_TAG.startswith(text[-size:]):
-            return text[:-size], text[-size:]
-    return text, ""
+    def _add(self, violation: str) -> None:
+        if violation not in self.violations:
+            self.violations.append(violation)
+
+
+# Older name. The stream filter now covers every in-band tag, including offline.
+OfflineTagFilter = ReplyStreamFilter
 
 
 def sanitize_npc_reply(
@@ -99,42 +176,15 @@ def sanitize_npc_reply(
         cleaned = without_xml
 
     def _replace_tag(match: re.Match[str]) -> str:
-        kind = match.group(1).upper()
-        value = match.group(2).strip()
-
-        if kind == "ANIM":
-            action = value.upper()
-            if action in ALLOWED_ANIM_ACTIONS:
-                return f"[[ANIM:{action}]]"
-            violations.append(f"removed_anim:{action}")
-            return ""
-
-        if kind == "GIFT":
-            item_id = value.strip()
-            if not _GIFT_ID_RE.fullmatch(item_id):
-                violations.append(f"removed_gift:{item_id}")
-                return ""
-            if allowed is not None and item_id not in allowed:
-                violations.append(f"removed_unknown_gift:{item_id}")
-                return ""
-            return f"[[GIFT:{item_id}]]"
-
-        if kind == "MOOD":
-            # Server owns mood sync; model must not emit it.
-            violations.append("removed_model_mood_tag")
-            return ""
-
-        if kind == "SYSTEM":
-            # The server appends OFFLINE after a real local fallback. Drop it here.
-            if value.upper() == "OFFLINE":
-                if not allow_offline:
-                    violations.append("removed_offline_tag")
-                return ""
-            violations.append(f"removed_system:{value}")
-            return ""
-
-        violations.append(f"removed_unknown_tag:{kind}")
-        return ""
+        replacement, violation = _resolve_tag(
+            match.group(1).upper(),
+            match.group(2).strip(),
+            allowed=allowed,
+            allow_offline=allow_offline,
+        )
+        if violation:
+            violations.append(violation)
+        return replacement
 
     cleaned = _TAG_RE.sub(_replace_tag, cleaned)
 

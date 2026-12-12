@@ -1,6 +1,6 @@
 """Tests for NPC reply output guardrails."""
 
-from app.agentkit.guardrails import OfflineTagFilter, sanitize_npc_reply
+from app.agentkit.guardrails import ReplyStreamFilter, sanitize_npc_reply
 
 
 def test_keeps_allowed_anim_and_offline_on_a_real_fallback() -> None:
@@ -71,8 +71,38 @@ def test_strips_offline_tag_unless_the_turn_really_fell_back() -> None:
     assert "removed_offline_tag" in result.violations
 
 
-def test_offline_filter_holds_a_tag_split_across_tokens() -> None:
-    stream = OfflineTagFilter()
+def test_stream_forwards_a_legal_anim_split_across_tokens() -> None:
+    stream = ReplyStreamFilter()
+    assert stream.feed("[[ANI") == ""
+    assert stream.feed("M:WAVE]] hi") == "[[ANIM:WAVE]] hi"
+    assert stream.finish() == ""
+    assert stream.violations == []
+
+
+def test_stream_swallows_an_illegal_anim_and_an_unclosed_tag() -> None:
+    stream = ReplyStreamFilter()
+    assert stream.feed("No [[ANIM:DANCE]] way") == "No  way"
+    assert "removed_anim:DANCE" in stream.violations
+    assert stream.feed(" [[ANIM:WA") == " "
+    assert stream.finish() == ""
+    assert "removed_partial_tag" in stream.violations
+
+
+def test_stream_keeps_a_catalog_gift_and_drops_an_unknown_one() -> None:
+    stream = ReplyStreamFilter(allowed_gift_ids={"star_candy"})
+    visible = stream.feed("[[GIFT:star_candy]] and [[GIFT:legendary_blade]]")
+    assert visible == "[[GIFT:star_candy]] and "
+    assert "removed_unknown_gift:legendary_blade" in stream.violations
+
+
+def test_stream_releases_text_after_a_bracket_that_is_not_a_tag() -> None:
+    stream = ReplyStreamFilter()
+    assert stream.feed("[[\nstill here") == "[[\nstill here"
+
+
+def test_stream_holds_an_offline_tag_split_across_tokens() -> None:
+    stream = ReplyStreamFilter()
     assert stream.feed("Hello [[SYS") == "Hello "
     assert stream.feed("TEM:OFFLINE]] there") == " there"
     assert stream.finish() == ""
+    assert "removed_offline_tag" in stream.violations
